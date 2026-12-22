@@ -15,6 +15,9 @@ abstract class ReceiveSharingIntent extends PlatformInterface {
 
   static final Object _token = Object();
 
+  /// The [PlatformException.code] from [getInitialMedia] for unreadable files.
+  static const unreadableMediaErrorCode = 'unreadable_media';
+
   static ReceiveSharingIntent _instance = ReceiveSharingIntentMobile();
 
   /// The default instance of [ReceiveSharingIntent] to use.
@@ -32,6 +35,10 @@ abstract class ReceiveSharingIntent extends PlatformInterface {
   ///
   ///   * the initially stored media uri (possibly null), on successful invocation;
   ///   * a [PlatformException], if the invocation failed in the platform plugin.
+  ///     On Android, its code is [unreadableMediaErrorCode] when a share started
+  ///     the app but none of its files could be read.
+  ///
+  /// Listen to [getMediaStream] before you call this, so that no share is lost.
   ///
   /// NOTE. The returned media on iOS (iOS ONLY) is already copied to a temp folder.
   /// So, you need to delete the file after you finish using it

@@ -82,6 +82,16 @@ jobs:
           wait "$pid" || status=$?
           cat "$LOG"
           exit "$status"
+      # flutter test starts its app without a share, so a driver starts this
+      # app with share intents, also after Android ended its process.
+      - name: Share intents that start the app
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        working-directory: example
+        env:
+          SERIAL: ${{ steps.emulator.outputs.serial }}
+        run: |
+          flutter build apk --debug --target-platform android-x64 -t integration_test/cold_start_app.dart
+          dart ../tool/android_cold_start_test.dart "$SERIAL" build/app/outputs/flutter-apk/app-debug.apk
       - if: failure() || cancelled()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

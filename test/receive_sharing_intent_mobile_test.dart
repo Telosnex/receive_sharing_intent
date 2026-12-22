@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'dart:async';
@@ -44,6 +45,25 @@ void main() {
       expect(mediaFiles[i].path, expectedMediaFiles[i].path);
       expect(mediaFiles[i].type, expectedMediaFiles[i].type);
     }
+  });
+
+  test('getInitialMedia reports unreadable media', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          methodChannel,
+          (_) async => throw PlatformException(code: 'unreadable_media'),
+        );
+
+    await expectLater(
+      instance.getInitialMedia(),
+      throwsA(
+        isA<PlatformException>().having(
+          (e) => e.code,
+          'code',
+          ReceiveSharingIntent.unreadableMediaErrorCode,
+        ),
+      ),
+    );
   });
 
   test('getMediaStream', () async {

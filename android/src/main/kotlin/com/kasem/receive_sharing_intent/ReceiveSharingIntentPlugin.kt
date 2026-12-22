@@ -7,8 +7,9 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
 import android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
 import android.net.Uri
-import android.os.Parcelable
 import android.os.Build
+import android.os.Bundle
+import android.os.Parcelable
 import android.util.Log
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -29,11 +30,17 @@ import java.net.URLConnection
 private const val MESSAGES_CHANNEL = "receive_sharing_intent/messages"
 private const val EVENTS_CHANNEL_MEDIA = "receive_sharing_intent/events-media"
 private const val EVENTS_CHANNEL_TEXT = "receive_sharing_intent/events-text"
+private const val ERROR_UNREADABLE = "unreadable_media"
+private const val STATE_INITIAL_HANDLED = "receive_sharing_intent.initial_handled"
 
 class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandler,
-        EventChannel.StreamHandler, NewIntentListener {
+        EventChannel.StreamHandler, NewIntentListener,
+        ActivityPluginBinding.OnSaveInstanceStateListener {
 
     private var initialMedia: JSONArray? = null
+
+    // The app was started by a share, but none of its files could be read.
+    private var initialUnreadable = false
     private var latestMedia: JSONArray? = null
 
     private var eventSinkMedia: EventChannel.EventSink? = null
@@ -70,15 +77,24 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
 
     override fun onMethodCall(call: MethodCall, result: Result) {
         when (call.method) {
-            "getInitialMedia" -> result.success(initialMedia?.toString())
+            "getInitialMedia" -> if (initialUnreadable) {
+                result.error(ERROR_UNREADABLE, "Could not read the shared media", null)
+            } else {
+                result.success(initialMedia?.toString())
+            }
             "reset" -> {
-                initialMedia = null
+                clearInitial()
                 latestMedia = null
                 result.success(null)
             }
 
             else -> result.notImplemented()
         }
+    }
+
+    private fun clearInitial() {
+        initialMedia = null
+        initialUnreadable = false
     }
 
     private fun handleIntent(intent: Intent, initial: Boolean) {
@@ -90,7 +106,10 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
                             || intent.action == Intent.ACTION_SEND_MULTIPLE) -> {
 
                 val value = getMediaUris(intent)
-                if (initial) initialMedia = value
+                if (initial) {
+                    initialMedia = value
+                    initialUnreadable = value == null || value.length() == 0
+                }
                 latestMedia = value
                 eventSinkMedia?.success(latestMedia?.toString())
             }
@@ -102,7 +121,10 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
                                 .put("path", intent.dataString)
                                 .put("type", MediaType.URL.value))
                 )
-                if (initial) initialMedia = value
+                if (initial) {
+                    initialMedia = value
+                    initialUnreadable = false
+                }
                 latestMedia = value
                 eventSinkMedia?.success(latestMedia?.toString())
             }
@@ -203,26 +225,56 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        attach(binding)
+        val intent = binding.activity.intent
+        // Opening a finished task from Recents repeats its first intent.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            handleIntent(intent, true)
+        }
+    }
+
+    private fun attach(binding: ActivityPluginBinding) {
         this.binding = binding
         binding.addOnNewIntentListener(this)
-        handleIntent(binding.activity.intent, true)
+        binding.addOnSaveStateListener(this)
+    }
+
+    private fun detach() {
+        binding?.removeOnNewIntentListener(this)
+        binding?.removeOnSaveStateListener(this)
+        binding = null
+    }
+
+    override fun onSaveInstanceState(bundle: Bundle) {
+        bundle.putBoolean(STATE_INITIAL_HANDLED, initialMedia == null && !initialUnreadable)
+    }
+
+    // When Android recreates an activity that it destroyed, for example after it
+    // killed the process, the activity gets its first intent again. This runs
+    // after onAttachedToActivity and before Dart starts.
+    override fun onRestoreInstanceState(bundle: Bundle?) {
+        if (bundle?.getBoolean(STATE_INITIAL_HANDLED) == true) {
+            clearInitial()
+            latestMedia = null
+        }
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
-        binding?.removeOnNewIntentListener(this)
+        detach()
     }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
-        this.binding = binding
-        binding.addOnNewIntentListener(this)
+        attach(binding)
     }
 
     override fun onDetachedFromActivity() {
-        binding?.removeOnNewIntentListener(this)
+        detach()
     }
 
     override fun onNewIntent(intent: Intent): Boolean {
-        handleIntent(intent, false)
+        // Without a listener, Dart has not started yet: Android recreated the
+        // activity for this intent. Keep it for getInitialMedia.
+        handleIntent(intent, eventSinkMedia == null)
         return false
     }
 

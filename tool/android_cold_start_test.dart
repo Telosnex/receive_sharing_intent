@@ -60,6 +60,13 @@ Future<void> main(List<String> args) async {
   );
 
   await _forceStop();
+  await _start([], activity: 'SameNameShareActivity');
+  await _expect(
+    'files with one name stay separate',
+    received: ['photo.png:one', 'photo.png:two', 'photo.png:three'],
+  );
+
+  await _forceStop();
   if (_failures > 0) {
     stderr.writeln('$_failures failed.');
     exit(1);
@@ -79,9 +86,12 @@ Future<void> _shareText(String text, {String? flags}) => _start([
 ]);
 
 /// Starts the activity. `am` can print an error and still exit with 0.
-Future<void> _start(List<String> args) async {
+Future<void> _start(
+  List<String> args, {
+  String activity = 'MainActivity',
+}) async {
   final out = await _adb([
-    ...['shell', 'am', 'start', '-n', '$_kApp/.MainActivity'],
+    ...['shell', 'am', 'start', '-n', '$_kApp/.$activity'],
     ...args,
   ]);
   if (out.contains('Error')) throw StateError('am start failed: $out');

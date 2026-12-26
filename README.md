@@ -469,3 +469,28 @@ class _MyAppState extends State<MyApp> {
 }
 ```
 
+
+### Android share staging
+
+Content provider files are copied on a worker, in share order. Cold shares are
+returned by `getInitialMedia`; subsequent shares are delivered by
+`getMediaStream`, including ones that arrive before it is listening.
+
+`SharedMediaFile.staged` marks a plugin-owned copy. Once all readers finish,
+call `ReceiveSharingIntent.instance.releaseStaging(files)`. This works after a
+successful or failed import, and ignores direct paths. Android removes abandoned
+copies from earlier processes at startup. `reset()` clears the initial result;
+it does not release delivered files.
+
+To set Android streaming limits, put integer `<meta-data>` values (in MiB)
+inside the app's `<application>` element:
+
+- `receive_sharing_intent.photo_limit_mib`
+- `receive_sharing_intent.pdf_limit_mib`
+- `receive_sharing_intent.document_limit_mib`
+
+These limits are opt-in for apps that have their own import limits. With a
+limit configured, oversized items have an empty `path` and an `oversized` kind
+(`photo`, `pdf`, or `document`), and unreadable peers have an empty `path`
+without a kind. A wholly unreadable initial share still reports
+`unreadable_media`. iOS does not use these options.

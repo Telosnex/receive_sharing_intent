@@ -67,6 +67,86 @@ Future<void> main(List<String> args) async {
   );
 
   await _forceStop();
+  await _start(['--ez', 'staging', 'true'], activity: 'SameNameShareActivity');
+  await _expect(
+    'slow metadata runs off main; an unknown-size stream is capped; owned staging can be released',
+    received: [
+      'photo.png:slow',
+      'oversized:photo',
+      'photo.png:one',
+      'photo.png:two',
+      'released:true',
+    ],
+  );
+  final before = await _adb([
+    'shell',
+    'run-as',
+    _kApp,
+    'find',
+    'cache/receive-sharing-intent',
+    '-name',
+    'photo.png',
+    '2>/dev/null',
+    '||',
+    'true',
+  ]);
+  await _forceStop();
+  await _launch();
+  await _expect('startup after interrupted cleanup has no share', received: []);
+  final after = await _adb([
+    'shell',
+    'run-as',
+    _kApp,
+    'find',
+    'cache/receive-sharing-intent',
+    '-name',
+    'photo.png',
+    '2>/dev/null',
+    '||',
+    'true',
+  ]);
+  if (before.trim().split('\n').length == 2 && after.trim().isEmpty) {
+    stdout.writeln('PASS startup sweeps only abandoned staging');
+  } else {
+    _failures++;
+    stdout.writeln(
+      'FAIL startup sweeps only abandoned staging: before $before; after $after',
+    );
+  }
+
+  await _start(['--ez', 'staging', 'true'], activity: 'SameNameShareActivity');
+  await _shareText('after-slow-batch');
+  await _expect(
+    'warm share preserves batch ordering while a provider is slow',
+    received: [
+      'photo.png:slow',
+      'oversized:photo',
+      'photo.png:one',
+      'photo.png:two',
+    ],
+    marker: 'RSI_WARM ',
+  );
+  await _expect(
+    'queued warm share arrives once after the slow batch',
+    received: ['after-slow-batch'],
+    marker: 'RSI_WARM ',
+    reportIndex: 1,
+  );
+
+  await Future<void>.delayed(const Duration(seconds: 1));
+  final pid = await _pid();
+  final log = pid == null ? '' : await _adb(['logcat', '-d', '--pid=$pid']);
+  final warmReports = const LineSplitter()
+      .convert(log)
+      .where((line) => line.contains('RSI_WARM '));
+  if (warmReports.length != 2) {
+    _failures++;
+    stdout.writeln(
+      'FAIL expected exactly two warm batches; got ${warmReports.length}',
+    );
+  }
+
+  await _forceStop();
   if (_failures > 0) {
     stderr.writeln('$_failures failed.');
     exit(1);
@@ -117,9 +197,11 @@ Future<void> _expect(
   String name, {
   required List<String> received,
   String? error,
+  String marker = _kMarker,
+  int reportIndex = 0,
 }) async {
   final expected = jsonEncode({'received': received, 'error': error});
-  final actual = await _report();
+  final actual = await _report(marker, reportIndex);
   if (actual == expected) {
     stdout.writeln('PASS $name');
     return;
@@ -128,16 +210,19 @@ Future<void> _expect(
   stdout.writeln('FAIL $name\n  expected $expected\n  actual   $actual');
 }
 
-Future<String> _report() async {
+Future<String> _report(String marker, int reportIndex) async {
   final watch = Stopwatch()..start();
   while (watch.elapsed < const Duration(minutes: 2)) {
     final pid = await _pid();
     if (pid != null) {
       // Only this process: earlier cases stay in the log.
       final log = await _adb(['logcat', '-d', '--pid=$pid']);
+      var index = 0;
       for (final line in const LineSplitter().convert(log)) {
-        final at = line.indexOf(_kMarker);
-        if (at >= 0) return line.substring(at + _kMarker.length).trim();
+        final at = line.indexOf(marker);
+        if (at >= 0 && index++ == reportIndex) {
+          return line.substring(at + marker.length).trim();
+        }
       }
     }
     await Future<void>.delayed(const Duration(milliseconds: 500));

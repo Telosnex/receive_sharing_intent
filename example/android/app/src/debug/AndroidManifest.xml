@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Only for tool/android_cold_start_test.dart. -->
     <application>
+        <meta-data android:name="receive_sharing_intent.photo_limit_mib" android:value="20" />
+        <meta-data android:name="receive_sharing_intent.pdf_limit_mib" android:value="32" />
+        <meta-data android:name="receive_sharing_intent.document_limit_mib" android:value="32" />
         <activity android:name=".SameNameShareActivity" android:exported="true" />
         <provider
             android:name=".SameNameProvider"

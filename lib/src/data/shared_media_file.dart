@@ -2,8 +2,14 @@ part of receive_sharing_intent;
 
 class SharedMediaFile {
   /// Shared file path, url or the text
-  /// NOTE. All files are copied to a temp cache folder
+  /// May be empty for a failed Android item in a batch.
   final String path;
+
+  /// Whether Android copied [path] into plugin-owned staging for this share.
+  final bool staged;
+
+  /// Android stream limit that rejected this item: photo, pdf or document.
+  final String? oversized;
 
   /// Video thumbnail
   final String? thumbnail;
@@ -28,6 +34,8 @@ class SharedMediaFile {
     this.duration,
     this.mimeType,
     this.message,
+    this.staged = false,
+    this.oversized,
   });
 
   SharedMediaFile.fromMap(Map<String, dynamic> json)
@@ -36,7 +44,9 @@ class SharedMediaFile {
       duration = json['duration'],
       type = SharedMediaType.fromValue(json['type']),
       mimeType = json['mimeType'],
-      message = json['message'];
+      message = json['message'],
+      staged = json['staged'] == true,
+      oversized = json['oversized'];
 
   Map<String, dynamic> toMap() {
     return {
@@ -46,6 +56,8 @@ class SharedMediaFile {
       'type': type.value,
       'mimeType': mimeType,
       'message': message,
+      if (staged) 'staged': true,
+      if (oversized != null) 'oversized': oversized,
     };
   }
 }

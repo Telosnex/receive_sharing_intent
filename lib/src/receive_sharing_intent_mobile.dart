@@ -54,6 +54,17 @@ class ReceiveSharingIntentMobile extends ReceiveSharingIntent {
   }
 
   @override
+  Future<void> releaseStaging(Iterable<SharedMediaFile> files) async {
+    final paths = files
+        .where((file) => file.staged)
+        .map((file) => file.path)
+        .toSet();
+    if (paths.isNotEmpty) {
+      await mChannel.invokeMethod<void>('releaseStaging', paths.toList());
+    }
+  }
+
+  @override
   Future<dynamic> reset() {
     return mChannel.invokeMethod('reset');
   }

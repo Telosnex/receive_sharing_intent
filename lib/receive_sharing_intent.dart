@@ -72,6 +72,10 @@ abstract class ReceiveSharingIntent extends PlatformInterface {
     throw UnimplementedError('reset() has not been implemented.');
   }
 
+  /// Releases Android staging after every consumer has finished reading it.
+  /// Direct paths, iOS shares, and unknown paths are left untouched.
+  Future<void> releaseStaging(Iterable<SharedMediaFile> files) async {}
+
   /// Initializes the plugin and sets the mock values for testing.
   @visibleForTesting
   static void setMockValues({

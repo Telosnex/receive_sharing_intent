@@ -15,7 +15,17 @@ Future<void> main() async {
   runApp(const SizedBox());
 
   final media = <SharedMediaFile>[];
-  void add(List<SharedMediaFile> files) => media.addAll(files);
+  var initialReported = false;
+  void add(List<SharedMediaFile> files) {
+    if (!initialReported) {
+      media.addAll(files);
+      return;
+    }
+    // ignore: avoid_print
+    print(
+      'RSI_WARM ${jsonEncode({'received': files.map(_describe).toList(), 'error': null})}',
+    );
+  }
 
   ReceiveSharingIntent.instance.getMediaStream().listen(add);
   String? error;
@@ -28,13 +38,41 @@ Future<void> main() async {
   // A share that arrives twice must show up twice.
   await Future<void>.delayed(const Duration(seconds: 1));
   // Read files only now, so that a file that replaced another one shows up.
-  final received = [
-    for (final file in media)
-      file.type == SharedMediaType.image
-          ? '${File(file.path).uri.pathSegments.last}:'
-                '${File(file.path).readAsStringSync()}'
-          : file.path,
-  ];
+  const channel = MethodChannel('receive_sharing_intent/messages');
+  final received = media.map(_describe).toList();
+  final stagingCase =
+      received.any((entry) => entry.endsWith(':slow')) ||
+      received.any((entry) => entry.startsWith('oversized:'));
+  if (stagingCase) {
+    final staged = media.where((file) => file.staged).toList();
+    if (staged.length != 3) {
+      received.add('staging ownership missing');
+    } else {
+      // Leave two for the next process to sweep. The release method must ignore
+      // a source file, even when a caller submits its path.
+      final source = File(
+        '${Directory(staged.first.path).parent.parent.parent.parent.parent.path}/files/samename-one',
+      );
+      await channel.invokeMethod<void>('releaseStaging', [
+        staged.first.path,
+        source.path,
+      ]);
+      received.add(
+        'released:${!File(staged.first.path).existsSync() && source.existsSync()}',
+      );
+    }
+  }
+  initialReported = true;
   // ignore: avoid_print
   print('RSI_COLD ${jsonEncode({'received': received, 'error': error})}');
+}
+
+String _describe(SharedMediaFile file) {
+  if (file.oversized != null) return 'oversized:${file.oversized}';
+  if (file.type != SharedMediaType.image) return file.path;
+  final image = File(file.path);
+  final content = image.lengthSync() <= 1024
+      ? image.readAsStringSync()
+      : 'not-bounded';
+  return '${image.uri.pathSegments.last}:$content';
 }

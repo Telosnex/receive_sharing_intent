@@ -201,7 +201,7 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
         val bitmap = retriever.getScaledFrameAtTime(-1, OPTION_CLOSEST_SYNC, 360, 360)
         retriever.release()
         if (bitmap == null) return Pair(null, null)
-        val targetFile = File(applicationContext.cacheDir, "${File(path).name}.png")
+        val targetFile = File(applicationContext.cacheDir, "thumbnail-${java.util.UUID.randomUUID()}.png")
         FileOutputStream(targetFile).use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }

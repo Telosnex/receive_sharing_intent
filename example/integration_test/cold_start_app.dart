@@ -4,6 +4,7 @@
 // that starts the app. This app reads shares the way a real app does, then
 // prints one line that the driver reads from logcat.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -13,9 +14,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const SizedBox());
 
-  final received = <String>[];
-  void add(List<SharedMediaFile> media) =>
-      received.addAll(media.map((file) => file.path));
+  final media = <SharedMediaFile>[];
+  void add(List<SharedMediaFile> files) => media.addAll(files);
 
   ReceiveSharingIntent.instance.getMediaStream().listen(add);
   String? error;
@@ -27,6 +27,14 @@ Future<void> main() async {
   await ReceiveSharingIntent.instance.reset();
   // A share that arrives twice must show up twice.
   await Future<void>.delayed(const Duration(seconds: 1));
+  // Read files only now, so that a file that replaced another one shows up.
+  final received = [
+    for (final file in media)
+      file.type == SharedMediaType.image
+          ? '${File(file.path).uri.pathSegments.last}:'
+                '${File(file.path).readAsStringSync()}'
+          : file.path,
+  ];
   // ignore: avoid_print
   print('RSI_COLD ${jsonEncode({'received': received, 'error': error})}');
 }

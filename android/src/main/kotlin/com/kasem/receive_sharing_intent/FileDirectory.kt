@@ -94,7 +94,7 @@ object FileDirectory {
             var cursor: Cursor? = null
             val column = "_display_name"
             val projection = arrayOf(column)
-            var targetFile: File? = null
+            var displayName: String? = null
             // Some providers (e.g. Google Photos'
             // com.google.android.apps.photos.contentprovider) do not expose the
             // "_display_name" column. getColumnIndexOrThrow would throw here and the
@@ -109,7 +109,10 @@ object FileDirectory {
                         val fileName = cursor.getString(columnIndex)
                         if (!fileName.isNullOrEmpty()) {
                             Log.i("FileDirectory", "File name: $fileName")
-                            targetFile = File(context.cacheDir, fileName)
+                            // Provider metadata is not necessarily a safe basename.
+                            displayName = File(fileName).name.takeUnless {
+                                it.isEmpty() || it == "." || it == ".."
+                            }
                         }
                     }
                 }
@@ -119,7 +122,7 @@ object FileDirectory {
                 cursor?.close()
             }
 
-            if (targetFile == null) {
+            if (displayName == null) {
                 val mimeType = context.contentResolver.getType(uri)
                 val prefix = with(mimeType ?: "") {
                     when {
@@ -129,20 +132,31 @@ object FileDirectory {
                     }
                 }
                 val type = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
-                targetFile = File(context.cacheDir, "${prefix}_${Date().time}.$type")
+                displayName = "${prefix}_${Date().time}.$type"
             }
 
             // Copying may throw for cloud-backed / not-yet-downloaded items. Guard it
             // so one failed item does not abort the whole intent (other shared files
             // can still be delivered).
+            var stagingDir: File? = null
+            var targetFile: File? = null
             return try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(targetFile).use { fileOut ->
-                        input.copyTo(fileOut)
-                    }
+                // The batch is emitted only after all items have been copied.
+                // Separate directories keep equal basenames from overwriting each other.
+                val directory = File(context.cacheDir, "shared-${java.util.UUID.randomUUID()}")
+                if (!directory.mkdir()) throw java.io.IOException("Cannot create share staging directory")
+                stagingDir = directory
+                val target = File(directory, displayName)
+                targetFile = target
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw java.io.IOException("Cannot open shared item")
+                input.use {
+                    FileOutputStream(target).use { output -> it.copyTo(output) }
                 }
-                targetFile.path
+                target.path
             } catch (e: Exception) {
+                targetFile?.delete()
+                stagingDir?.delete()
                 Log.w("FileDirectory", "copy uri failed: $e")
                 null
             }
